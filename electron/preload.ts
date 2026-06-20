@@ -185,6 +185,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	getHudOverlayCaptureProtection: () => {
 		return ipcRenderer.invoke("get-hud-overlay-capture-protection");
 	},
+	getHudOverlayDragStrategy: () => {
+		return ipcRenderer.invoke("get-hud-overlay-drag-strategy");
+	},
 	getHudOverlayMousePassthroughSupported: () => {
 		return ipcRenderer.invoke("get-hud-overlay-mouse-passthrough-supported");
 	},

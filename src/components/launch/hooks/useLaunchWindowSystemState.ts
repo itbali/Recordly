@@ -7,6 +7,9 @@ export function useLaunchWindowSystemState(
 	const [hudOverlayMousePassthroughSupported, setHudOverlayMousePassthroughSupported] = useState<
 		boolean | null
 	>(null);
+	const [hudOverlayDragStrategy, setHudOverlayDragStrategy] = useState<
+		"transform" | "ipc" | "native" | null
+	>(null);
 	const [platform, setPlatform] = useState<string | null>(null);
 	const [appVersion, setAppVersion] = useState<string | null>(null);
 	const [hideHudFromCapture, setHideHudFromCapture] = useState(true);
@@ -60,6 +63,24 @@ export function useLaunchWindowSystemState(
 			}
 		};
 		void loadSupport();
+		return () => {
+			cancelled = true;
+		};
+	}, []);
+
+	useEffect(() => {
+		let cancelled = false;
+		const loadDragStrategy = async () => {
+			try {
+				const result = await window.electronAPI.getHudOverlayDragStrategy();
+				if (!cancelled && result.success) {
+					setHudOverlayDragStrategy(result.strategy);
+				}
+			} catch (error) {
+				console.error("Failed to load HUD overlay drag strategy:", error);
+			}
+		};
+		void loadDragStrategy();
 		return () => {
 			cancelled = true;
 		};
@@ -132,6 +153,7 @@ export function useLaunchWindowSystemState(
 	return {
 		recordingsDirectory,
 		hudOverlayMousePassthroughSupported,
+		hudOverlayDragStrategy,
 		platform,
 		appVersion,
 		hideHudFromCapture,

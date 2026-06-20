@@ -23,6 +23,7 @@ import { Button } from "../ui/button";
 import { HudInteractionContext } from "./contexts/HudInteractionContext";
 import { canToggleFloatingWebcamPreview } from "./floatingWebcamPreview";
 import { useHudBarDrag } from "./hooks/useHudBarDrag";
+import { useHudBarWindowDrag } from "./hooks/useHudBarWindowDrag";
 import { useLaunchHudInteractionState } from "./hooks/useLaunchHudInteractionState";
 import { useLaunchWindowActions } from "./hooks/useLaunchWindowActions";
 import { useLaunchWindowSystemState } from "./hooks/useLaunchWindowSystemState";
@@ -108,6 +109,7 @@ function LaunchWindowContent() {
 
 	const {
 		hudOverlayMousePassthroughSupported,
+		hudOverlayDragStrategy,
 		platform,
 		appVersion,
 		hideHudFromCapture,
@@ -165,6 +167,8 @@ function LaunchWindowContent() {
 		hudBarRef,
 		recordingWebcamPreviewContainerRef,
 	});
+
+	const hudBarWindowDrag = useHudBarWindowDrag();
 
 	const { handleHudMouseEnter, handleHudMouseLeave, beginInteractiveHudAction } =
 		useLaunchHudInteractionState({
@@ -426,8 +430,24 @@ function LaunchWindowContent() {
 	);
 
 	const hudMode = finalizing ? "finalizing" : recording ? "recording" : "idle";
-	const useNativeHudBarDrag =
-		platform === "linux" || hudOverlayMousePassthroughSupported === false;
+	// Until the main process reports the strategy, fall back to the previous
+	// heuristic (native OS drag on Linux / non-passthrough Windows) so the bar is
+	// never left with conflicting drag mechanisms attached at once.
+	const dragStrategy =
+		hudOverlayDragStrategy ??
+		(platform === "linux" || hudOverlayMousePassthroughSupported === false
+			? "native"
+			: "transform");
+	const useNativeHudBarDrag = dragStrategy === "native";
+	// "native" lets the OS move the window via -webkit-app-region with no JS
+	// pointer handlers; attaching them alongside app-region is what made the bar
+	// flicker and refuse to drag on X11.
+	const hudBarDragHandlers =
+		dragStrategy === "ipc"
+			? hudBarWindowDrag
+			: dragStrategy === "transform"
+				? { handleHudBarPointerDown, handleHudBarPointerMove, handleHudBarPointerUp }
+				: null;
 
 	return (
 		<HudInteractionContext.Provider
@@ -459,16 +479,20 @@ function LaunchWindowContent() {
 								className={`${styles.bar} launch-theme mb-2`}
 							>
 								<div
-									// Linux compositors and non-passthrough Windows fallback windows
-									// need native window dragging; the JS drag path only translates
-									// content inside the HUD window.
+									// Three drag strategies, never combined on one handle:
+									// - "native": OS moves the window via -webkit-app-region
+									//   (Wayland / non-passthrough Windows fallback).
+									// - "ipc": stream the cursor to the main process which calls
+									//   setBounds (Linux X11).
+									// - "transform": translate content inside the full-screen
+									//   overlay window (macOS / Windows 11).
 									className={`flex items-center px-0.5 cursor-grab active:cursor-grabbing ${
 										useNativeHudBarDrag ? styles.electronDrag : ""
 									}`}
-									onPointerDown={handleHudBarPointerDown}
-									onPointerMove={handleHudBarPointerMove}
-									onPointerUp={handleHudBarPointerUp}
-									onPointerCancel={handleHudBarPointerUp}
+									onPointerDown={hudBarDragHandlers?.handleHudBarPointerDown}
+									onPointerMove={hudBarDragHandlers?.handleHudBarPointerMove}
+									onPointerUp={hudBarDragHandlers?.handleHudBarPointerUp}
+									onPointerCancel={hudBarDragHandlers?.handleHudBarPointerUp}
 								>
 									<RxDragHandleDots2 size={14} className="text-[#6b6b78]" />
 								</div>

@@ -210,6 +210,10 @@ interface Window {
 		hudOverlayClose: () => void;
 		hudOverlayRendererReady: () => void;
 		getHudOverlayCaptureProtection: () => Promise<{ success: boolean; enabled: boolean }>;
+		getHudOverlayDragStrategy: () => Promise<{
+			success: boolean;
+			strategy: "transform" | "ipc" | "native";
+		}>;
 		getHudOverlayMousePassthroughSupported: () => Promise<{
 			success: boolean;
 			supported: boolean;

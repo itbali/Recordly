@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, ipcMain } from "electron";
 import { USER_DATA_PATH } from "./appPaths";
 import { getHudOverlayWindowBounds, resizeHudOverlayFallbackBounds } from "./hudOverlayBounds";
+import { isLikelyLinuxWaylandSession } from "./ipc/register/sourceMapping";
 import { getPackagedRendererBaseUrl } from "./rendererServer";
 
 const electronWindowsDir = path.dirname(fileURLToPath(import.meta.url));
@@ -133,6 +134,31 @@ export function isHudOverlayMousePassthroughSupported(): boolean {
 	}
 
 	return true;
+}
+
+export type HudOverlayDragStrategy = "transform" | "ipc" | "native";
+
+/**
+ * Decide how the renderer should move the HUD bar.
+ *
+ * - "transform": the overlay covers the whole work area (macOS / Windows 11),
+ *   so the bar is just translated inside the window via CSS transform.
+ * - "ipc": Linux X11 honours programmatic BrowserWindow.setBounds(), so the
+ *   renderer streams cursor positions over IPC and the main process moves the
+ *   compact window. X11 ignores -webkit-app-region drag reliably on a
+ *   focusable:false window, hence the dedicated path.
+ * - "native": Linux Wayland (which forbids client-side window placement) and
+ *   the non-passthrough Windows 10 fallback let the OS drag the window through
+ *   -webkit-app-region.
+ */
+export function getHudOverlayDragStrategy(): HudOverlayDragStrategy {
+	if (isHudOverlayMousePassthroughSupported()) {
+		return "transform";
+	}
+	if (process.platform === "linux" && !isLikelyLinuxWaylandSession(process.env)) {
+		return "ipc";
+	}
+	return "native";
 }
 
 function loadHudOverlayCaptureProtectionSetting(): boolean {
@@ -301,9 +327,13 @@ function setHudOverlayMousePassthrough(ignore: boolean) {
 	}
 
 	if (!isHudOverlayMousePassthroughSupported()) {
-		if (process.platform !== "linux") {
-			setHudOverlayFallbackExpanded(!ignore);
-		}
+		// Expand the fallback overlay while interacting (e.g. a mic/camera
+		// popover is open) so the dropdown has room and is not clipped by the
+		// compact 160px window. Linux was previously excluded here, which left
+		// device dropdowns clipped on X11; expansion only persists while a
+		// popover is open and collapses again on close, so it does not block
+		// background clicks the rest of the time.
+		setHudOverlayFallbackExpanded(!ignore);
 		hudOverlayWindow.setIgnoreMouseEvents(false);
 		return;
 	}
@@ -340,13 +370,14 @@ let hudDragFixedSize: { width: number; height: number } | null = null;
 ipcMain.on("hud-overlay-drag", (_event, phase: string, screenX: number, screenY: number) => {
 	if (!hudOverlayWindow || hudOverlayWindow.isDestroyed()) return;
 
-	// On Linux the compositor (especially Wayland) refuses programmatic window
-	// placement, so BrowserWindow.setBounds() with x/y is silently ignored and
-	// the HUD appears "stuck".  The renderer marks the drag handle as
-	// -webkit-app-region: drag on Linux, letting the OS move the window for us.
-	// The resulting position is captured by the win.on("moved", ...) listener
-	// below so `hudUserPosition` stays in sync.
-	if (process.platform === "linux") {
+	// On Wayland the compositor refuses programmatic window placement, so
+	// BrowserWindow.setBounds() with x/y is silently ignored and the HUD appears
+	// "stuck".  There the renderer marks the drag handle as
+	// -webkit-app-region: drag, letting the OS move the window for us; the
+	// resulting position is captured by the win.on("moved", ...) listener below
+	// so `hudUserPosition` stays in sync.  X11 honours setBounds(), so it streams
+	// cursor positions here instead (getHudOverlayDragStrategy() === "ipc").
+	if (process.platform === "linux" && isLikelyLinuxWaylandSession(process.env)) {
 		return;
 	}
 
@@ -407,6 +438,13 @@ ipcMain.handle("get-hud-overlay-mouse-passthrough-supported", () => {
 	return {
 		success: true,
 		supported: isHudOverlayMousePassthroughSupported(),
+	};
+});
+
+ipcMain.handle("get-hud-overlay-drag-strategy", () => {
+	return {
+		success: true,
+		strategy: getHudOverlayDragStrategy(),
 	};
 });
 
