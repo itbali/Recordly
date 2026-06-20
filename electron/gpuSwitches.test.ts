@@ -46,21 +46,23 @@ describe("shouldForceLinuxEgl", () => {
 });
 
 describe("getGpuSwitches", () => {
-	it("returns the Linux VAAPI workaround without forcing EGL on Wayland", () => {
+	it("drives ANGLE over Mesa GL and keeps the VAAPI workaround on Wayland", () => {
 		expect(
 			getGpuSwitches("linux", {
 				XDG_SESSION_TYPE: "wayland",
 				WAYLAND_DISPLAY: "wayland-0",
 			}),
 		).toEqual({
-			useGl: undefined,
+			useGl: "angle",
+			useAngle: "gl",
 			disableFeatures: ["VaapiVideoDecoder", "VaapiVideoEncoder"],
 		});
 	});
 
-	it("returns the X11 EGL workaround on Linux X11", () => {
+	it("drives ANGLE over Mesa GL and keeps the VAAPI workaround on X11", () => {
 		expect(getGpuSwitches("linux", { XDG_SESSION_TYPE: "x11" })).toEqual({
-			useGl: "egl",
+			useGl: "angle",
+			useAngle: "gl",
 			disableFeatures: ["VaapiVideoDecoder", "VaapiVideoEncoder"],
 		});
 	});
